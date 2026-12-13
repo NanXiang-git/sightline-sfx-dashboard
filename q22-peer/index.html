@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>22 三维拟音 · 视觉疑点复核</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f5f7f7;color:#202825;font:16px/1.55 system-ui,sans-serif}header{background:white;padding:12px 3vw;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #cdd5d2}h1{font-size:22px;margin:0 auto 0 0}main{padding:20px 3vw;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,1fr);gap:24px}aside{position:sticky;top:10px;align-self:start}video{background:black;width:100%;aspect-ratio:16/9}article{background:white;padding:14px;border:1px solid #cbd2cf;border-radius:5px;margin:10px 0}article.active{border-color:#147054}small{color:#53635b}p{margin:7px 0}button,input,select,textarea{font:inherit;padding:5px 9px;border:1px solid #adb7b2;border-radius:4px;background:white}textarea{width:100%;margin-top:6px}button{cursor:pointer}#download{background:#14634e;color:white}#err{color:#922b24}@media(max-width:800px){main{display:block;padding:10px}aside{z-index:1;top:0;background:#f5f7f7}video{max-height:33vh}}</style>
+<header><h1>22 三维拟音 · 视觉疑点复核</h1><output id="count"></output><input id="who" placeholder="审核员姓名" aria-label="审核员"><button id="download" disabled>导出裁决 JSON</button></header><main><aside><video id="film" playsinline controls preload="metadata" src="../inputs/reference.mp4"></video><button id="prev">上一帧</button> <button id="next">下一帧</button> <output id="clock"></output><p><small>原片 · FrontierVideo Bench Team · <a href="../ATTRIBUTION.md">来源与许可</a></small></p><p id="err" role="alert"></p></aside><section><p id="policy"></p><div id="rows"></div></section></main>
+<style>header{position:sticky;top:0;z-index:3}aside{top:84px}section{min-width:0;overflow-wrap:anywhere}article.active{box-shadow:inset 3px 0 #147054}article button{color:#14634e;margin:3px 4px 3px 0}article small{display:block}article.done:not(.active){border-left:3px solid #89b8a7}button:hover{background:#e7f1ee}#clock{font-variant-numeric:tabular-nums}#policy{font-size:14px;color:#465850}details{margin:8px 0}summary{cursor:pointer;color:#486258}#who{max-width:155px}textarea{resize:vertical}video{display:block;margin-bottom:10px}#pending{accent-color:#14634e}@media(max-width:950px){header{position:static}aside{top:0}}@media(max-width:800px){header{padding:10px;gap:8px}h1{font-size:18px}aside{padding-bottom:3px}aside p{margin:3px 0}#who{min-width:0;flex:1}main{padding-top:0}}</style>
+<script type="module">
+const el=id=>document.getElementById(id), film=el('film');
+function node(tag,text){const x=document.createElement(tag);x.textContent=text;return x}
+try{
+ const response=await fetch('./items.json');if(!response.ok)throw Error('载入标注失败');const data=await response.json();
+ const storage='q22-peer-'+data.source_sha256;let saved={};try{saved=JSON.parse(localStorage.getItem(storage)||'{}')}catch{el('err').textContent='本机存储不可用，请及时导出。'}const decisions=saved.decisions||{};el('who').value=saved.reviewer||'';
+ function save(){try{localStorage.setItem(storage,JSON.stringify({reviewer:el('who').value,decisions}))}catch{el('err').textContent='本机保存失败，请导出裁决。'}}
+ function progress(){el('count').textContent=`已裁决 ${data.items.filter(i=>decisions[i.id]?.verdict).length} / ${data.items.length}`}
+ function seek(t){film.pause();film.currentTime=Math.max(0,Math.min(299/30,t))}
+ el('prev').onclick=()=>seek((Math.round(film.currentTime*30)-1)/30);el('next').onclick=()=>seek((Math.round(film.currentTime*30)+1)/30);film.ontimeupdate=()=>el('clock').textContent=film.currentTime.toFixed(3)+' 秒';
+ el('who').oninput=save;el('policy').textContent=`Gemini 已复核 ${data.reviewed} / ${data.total} 条，${data.pending} 条未返回。本批仅审核 ${data.items.length} 条「画面无法判断」。草稿仅保存在当前浏览器，完成后请导出 JSON 交回。`;
+ const pending=node('input',''),label=node('label','只看待审核');pending.type='checkbox';pending.id='pending';label.prepend(pending);el('policy').after(label);pending.onchange=()=>{for(const a of el('rows').children)a.hidden=pending.checked&&a.classList.contains('done')};
+ film.onerror=()=>el('err').textContent='原视频加载失败，请刷新页面重试。';
+ for(const i of data.items){
+  const a=node('article',''),jump=node('button',`定位 ${i.at.toFixed(3)} 秒`),verdict=node('select',''),note=node('textarea','');
+  jump.onclick=()=>{seek(i.at);document.querySelector('.active')?.classList.remove('active');a.classList.add('active')};
+  verdict.setAttribute('aria-label','人工裁决');for(const v of ['待审核','确认属实','修改真值','删除此条','原片无法判定'])verdict.add(new Option(v,v==='待审核'?'':v));
+  note.placeholder='修改后的真值、画面依据或时间码';verdict.value=decisions[i.id]?.verdict||'';note.value=decisions[i.id]?.note||'';
+  a.classList.toggle('done',!!verdict.value);verdict.onchange=note.oninput=()=>{decisions[i.id]={verdict:verdict.value,note:note.value};a.classList.toggle('done',!!verdict.value);save();progress()};
+  const details=node('details','');details.append(node('summary','Gemini 判断依据与参考帧'),node('p',i.reason));if(i.suggestion)details.append(node('p','模型建议：'+i.suggestion));
+  for(const f of [...new Set(i.frames||[])]){if(!Number.isInteger(f)||f<0||f>299)continue;const b=node('button',`F${f} · ${(f/30).toFixed(2)}s`);b.onclick=()=>{jump.click();seek(f/30)};details.append(b)}
+  a.append(node('small',`${i.group} · ${i.id} · ${i.start.toFixed(2)}–${i.end.toFixed(2)} 秒`),node('p',i.text),jump,details,verdict,note);el('rows').append(a)
+ }
+ progress();el('download').disabled=false;el('download').onclick=()=>{
+  if(!el('who').value.trim()){el('who').focus();el('err').textContent='请填写审核员姓名后导出。';return}el('err').textContent='';
+  const out={task_id:'22',version:data.version,reviewer:el('who').value.trim(),timestamp:new Date().toISOString(),items:data.items.map(i=>({id:i.id,at:i.at,verdict:decisions[i.id]?.verdict||'待审核',note:decisions[i.id]?.note||''}))};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:'application/json'})),link=node('a','');link.href=url;link.download='q22-peer-decisions.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ };
+}catch(e){el('err').textContent='看板未能载入。'+e.message}
+</script></html>
